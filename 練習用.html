@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>for文の可聴化｜参加者向け練習デモ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#17243b;font:16px/1.6 system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:20px}h1{font-size:clamp(22px,5vw,34px);margin:0}h2{font-size:18px;margin:0 0 8px}p{margin:8px 0}.card{background:white;border:1px solid #d7dfeb;border-radius:14px;padding:16px;margin:14px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.grid .card{margin:0}button{font:inherit;padding:9px 13px;min-height:44px;border-radius:8px;border:1px solid #a9b9d0;background:white;color:inherit;cursor:pointer}button.primary,button[aria-pressed=true]{background:#204da0;color:white;border-color:#204da0}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #996400;outline-offset:3px}pre{margin:0;overflow:auto;font-size:14px;line-height:1.8}.line{display:block;padding:0 6px}.active{background:#fff1bd}svg{display:block;width:100%;height:auto;background:#f7faff;border-radius:8px}small,.note{color:#44536a}.correct{color:#155b35}.wrong{color:#8f321d}[hidden]{display:none!important}@media(max-width:680px){main{padding:12px}.grid{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<h1>for文の可聴化：練習デモ</h1>
+<p>二重ループで三角形を3つ描きます。音を試聴してから、途中で止まる描画を見て質問に答えてみましょう。</p>
+<noscript>このデモはJavaScriptが動くブラウザで開いてください。</noscript>
+<section class="card"><h2>1. 音を確認する</h2>
+<div class="row" id="sounds">
+<button data-sound="0">i = 0：ド</button><button data-sound="1">i = 1：レ</button><button data-sound="2">i = 2：ミ</button><button data-sound="3">i = 3：ファ</button><button data-sound="click">外側の区切り音</button>
+</div><p class="note">辺を描き始めるときに i の音が鳴ります。短いクリックは、新しい三角形の開始です。ファは本番用の試聴で、この三角形には出てきません。</p><p id="audioMsg" role="status"></p></section>
+<section class="card"><h2>2. 条件を選んで再生する</h2>
+<div class="row" id="modes"><button data-mode="0" aria-pressed="true">A：画面のみ</button><button data-mode="1" aria-pressed="false">B：画面＋i の音</button><button data-mode="2" aria-pressed="false">C：画面＋i の音＋区切り音</button></div>
+<p class="note">どの条件でも、再生するたびに9本の辺からランダムに1本を選んで停止します。</p>
+<div class="row"><label>実行速度 <select id="speed"><option value="300">0.3秒</option><option value="500" selected>0.5秒（基本）</option><option value="1000">1秒</option></select></label><label>自動停止後の描画 <select id="drawingMode"><option value="keep">表示したまま</option><option value="hide">描画だけを隠す</option></select></label><button class="primary" id="start">練習を再生</button><button id="reset">最初に戻す</button><span id="status" role="status">再生すると、途中で自動停止します。</span></div></section>
+<div class="grid">
+<section class="card"><h2>実行するコード</h2><pre id="code"></pre><small>fd：前進 ／ rt：右回転 ／ up・down：ペンを上げる・下ろす</small></section>
+<section class="card"><h2>描画の様子</h2>
+<svg id="plot" viewBox="0 0 375 165" role="img" aria-label="三角形を左から順番に描くアニメーション"><g id="ink"></g><path id="cursor" d="M 7 0 L -5 -4 L -3 0 L -5 4 Z" fill="#a6441e"/></svg></section>
+</div>
+<section class="card" id="quiz" hidden><h2>3. 質問に答える</h2><p id="question"></p><div id="answers" class="row"></div><p id="feedback" role="status"></p></section>
+<section class="card" id="impressions" hidden>
+<h2>4. 練習の感想（任意）</h2>
+<label for="impression">繰り返しや i・j の値を追うとき、わかりやすかった点や難しかった点はありますか？</label>
+<p class="note" id="impressionHint">音を試した場合は、音がどう役立ったか、気になった点も自由に書いてください。名前は書かないでください。</p>
+<textarea id="impression" rows="4" maxlength="2000" aria-describedby="impressionHint" style="display:block;width:100%;font:inherit;margin:8px 0"></textarea>
+<button id="saveImpression" disabled>練習の感想をCSVで保存</button>
+</section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const lines=['for (let j = 0; j < 3; j++) {','  for (let i = 0; i < 3; i++) {','    t.fd(10);','    t.rt(120);','  }','  t.up();','  t.fd(15);','  t.down();','}'];
+lines.forEach((str,i)=>{const el=document.createElement('span');el.textContent=str;el.className='line';el.id='line'+i;$('code').append(el)});
+const events=[];
+for(let j=0;j<3;j++){
+ events.push({j,k:'outer',line:0});
+ for(let i=0;i<3;i++) events.push({j,i,k:'edge',line:2},{j,i,k:'turn',line:3});
+ events.push({j,k:'up',line:5},{j,k:'move',line:6},{j,k:'down',line:7});
+}
+const stopCandidates=events.map((event,index)=>({event,index})).filter(({event})=>event.k==='edge');
+let mode=0,ctx,timer,token=0,x,y,angle,pen,voices=new Set();
+const pitch=[523.2511,587.3295,659.2551,698.4565];
+async function enableAudio(){
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(!AC)throw Error();
+ ctx??=new AC();
+ await ctx.resume();
+ if(ctx.state!=='running')throw Error();
+}
+function sound(n){
+ const now=ctx.currentTime;let src;
+ const gain=ctx.createGain();gain.connect(ctx.destination);
+ if(n==='click'){
+  const b=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.06),ctx.sampleRate),data=b.getChannelData(0);
+  for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*Math.exp(-i/(ctx.sampleRate*.012));
+  src=ctx.createBufferSource();src.buffer=b;
+  const filter=ctx.createBiquadFilter();filter.type='highpass';filter.frequency.value=1800;src.connect(filter);filter.connect(gain);gain.gain.value=.45;
+ }else{
+  src=ctx.createOscillator();src.frequency.value=pitch[n];src.connect(gain);
+  gain.gain.setValueAtTime(.001,now);gain.gain.exponentialRampToValueAtTime(.35,now+.01);gain.gain.exponentialRampToValueAtTime(.001,now+.22);
+ }
+ voices.add(src);src.onended=()=>voices.delete(src);src.start(now);if(n!=='click')src.stop(now+.24);
+}
+function clearSound(){for(const src of voices){try{src.stop()}catch{}}voices.clear()}
+function cursor(){$('cursor').setAttribute('transform','translate('+x+' '+y+') rotate('+angle+')')}
+function setBusy(b){$('start').disabled=b;$('drawingMode').disabled=b;document.querySelectorAll('[data-sound]').forEach(el=>el.disabled=b)}
+function reset(){
+ $('plot').style.visibility='visible';
+ token++;clearTimeout(timer);clearSound();setBusy(false);
+ x=23;y=37;angle=0;pen=true;cursor();$('ink').replaceChildren();
+ document.querySelectorAll('.active').forEach(el=>el.classList.remove('active'));
+ $('quiz').hidden=true;$('feedback').textContent='';$('audioMsg').textContent='';$('status').textContent='再生すると、途中で自動停止します。';
+}
+function perform(e){
+ document.querySelectorAll('.active').forEach(el=>el.classList.remove('active'));$('line'+e.line).classList.add('active');
+ if(e.k==='outer'&&mode===2)sound('click');
+ if(e.k==='turn')angle=(angle+120)%360;
+ if(e.k==='up')pen=false;
+ if(e.k==='down')pen=true;
+ if(e.k==='edge'||e.k==='move'){
+  const dist=(e.k==='edge'?10:15)*6.8,a=angle*Math.PI/180,nx=x+dist*Math.cos(a),ny=y+dist*Math.sin(a);
+  if(pen){
+   const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+   for(const [key,val] of Object.entries({x1:x,y1:y,x2:nx,y2:ny,stroke:'#204da0','stroke-width':3,'stroke-linecap':'round'}))line.setAttribute(key,val);
+   $('ink').append(line);
+  }
+  x=nx;y=ny;
+  if(e.k==='edge'&&mode!==0)sound(e.i);
+ }
+ cursor();
+}
+function quiz(q){
+ $('plot').style.visibility=$('drawingMode').value==='hide'?'hidden':'visible';
+ $('quiz').hidden=false;
+ $('question').textContent='停止したとき、内側の i と外側の j はそれぞれいくつですか？';
+ const host=$('answers');host.replaceChildren();
+ function choice(name,label){
+  const wrap=document.createElement('label'), select=document.createElement('select');
+  select.setAttribute('aria-label',label);
+  wrap.textContent=name+'：';
+  ['選択','0','1','2'].forEach((text,index)=>{
+   const o=document.createElement('option');o.textContent=text;o.value=index?String(index-1):'';select.append(o);
+  });
+  wrap.append(select);host.append(wrap);return select;
+ }
+ const i=choice('i','内側の変数 i'),j=choice('j','外側の変数 j');
+ const submit=document.createElement('button');submit.textContent='答え合わせ';submit.disabled=true;
+ i.onchange=j.onchange=()=>{submit.disabled=i.value===''||j.value==='';};
+ submit.onclick=()=>{
+  if(submit.disabled)return;
+  const okI=Number(i.value)===q.i,okJ=Number(j.value)===q.j,f=$('feedback');
+  f.className=okI&&okJ?'correct':'wrong';
+  f.textContent='i：'+(okI?'正解':'不正解')+'、j：'+(okJ?'正解':'不正解')+'。正解は i = '+q.i+'、j = '+q.j+'。'
+    +(q.j+1)+'個目の三角形の'+(q.i+1)+'本目の辺です。どちらも0から数えます。';
+  i.disabled=j.disabled=submit.disabled=true;
+  $('impressions').hidden=false;
+ };
+ host.append(submit);
+ $('status').textContent='自動停止しました。i と j を選んでください。';setBusy(false);
+ i.focus({preventScroll:true});$('quiz').scrollIntoView({block:'nearest'});
+}
+$('start').onclick=async()=>{
+ reset();const id=token;
+ const {event:q,index:stopAt}=stopCandidates[Math.floor(Math.random()*stopCandidates.length)];
+ setBusy(true);
+ try{if(mode!==0)await enableAudio()}catch{if(id===token){setBusy(false);$('status').textContent='音を再生できませんでした。ChromeやSafariで開いて再試行してください。'}return}
+ if(id!==token)return;
+ $('status').textContent='実行中…';
+ let at=0; const stepMs=Number($('speed').value);
+ function next(){
+  if(id!==token)return;
+  const e=events[at++];perform(e);
+  timer=setTimeout(at-1===stopAt?()=>{if(id===token)quiz(q)}:next,stepMs);
+ }
+ next();
+};
+$('reset').onclick=reset;
+$('drawingMode').onchange=reset;
+$('modes').onclick=e=>{
+ if(e.target.dataset.mode===undefined)return;
+ mode=Number(e.target.dataset.mode);reset();
+ $('modes').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.mode)===mode)));
+};
+$('sounds').onclick=async e=>{
+ const n=e.target.dataset.sound;if(n===undefined||e.target.disabled)return;
+ const id=token;
+ try{await enableAudio();if(id===token){clearSound();sound(n==='click'?n:Number(n));$('audioMsg').textContent='';}}
+ catch{if(id===token)$('audioMsg').textContent='音を再生できませんでした。ChromeやSafariで開いて再試行してください。';}
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('start').disabled)reset()});
+const impression=$('impression'), saveImpression=$('saveImpression');
+const impressionKey='for-sonification-practice-impression';
+try{impression.value=sessionStorage.getItem(impressionKey)||'';}catch{}
+if(impression.value.trim())$('impressions').hidden=false;
+function syncImpression(){saveImpression.disabled=!impression.value.trim();}
+impression.addEventListener('input',()=>{
+ syncImpression();
+ try{sessionStorage.setItem(impressionKey,impression.value);}catch{}
+});
+saveImpression.onclick=()=>{
+ let value=impression.value.trim();
+ if(!value)return;
+ if(/^[=+@-]/.test(value))value="'"+value;
+ const csv='\uFEFF"練習の感想"\r\n"'+value.replaceAll('"','""')+'"\r\n';
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');link.href=url;link.download='sonification_practice_feedback.csv';
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+};
+syncImpression();
+reset();
+</script></body></html>
