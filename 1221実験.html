@@ -1,0 +1,255 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>二重for文の実験：次の動きを予測する</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;color:#14243e;background:#f1f5fa;margin:0}main{max-width:860px;margin:auto;padding:16px}section{background:#fff;border:1px solid #d1dcea;border-radius:12px;padding:16px;margin:12px 0}h1{font-size:clamp(22px,5vw,33px)}h1,h2,p{margin:0 0 9px}h2{font-size:19px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}button,input,select{font:inherit;padding:8px 12px;min-height:44px;border:1px solid #8aa0bb;border-radius:8px;background:#fff;color:inherit}input{max-width:100%}button{cursor:pointer}button:disabled{opacity:.55;cursor:default}.primary{background:#245093;color:white}pre{margin:0;padding:10px;background:#f3f6fc;overflow:auto}pre span{display:block}.active{outline:2px solid #245093;outline-offset:-2px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid>*{margin:0;min-width:0}svg{display:block;width:100%;height:auto;background:#f3f6fc}[hidden]{display:none!important}@media(max-width:650px){.grid{grid-template-columns:1fr}}
+</style>
+<main>
+<h1>二重for文の実験：次の動きを予測する</h1>
+<section id="setup"><h2>実験を始める</h2>
+<p>2つの条件で各10問、合計20問です。途中停止の問題では、コードと描画を見ながら、次に行う描画や改行を予測します。</p>
+<p><code>draw(4)</code> は四角形を1個描いて右に進み、<code>newLine()</code> は次の行の先頭に移ります。</p>
+<p><code>tate</code> は上から何行目か、<code>yoko</code> は左から何個目かを表します。どちらも0から数えます。</p>
+<form id="startForm" class="row"><label>参加者番号 <input id="pid" type="number" min="1" max="99999" step="1" required inputmode="numeric"></label><button class="primary">実験を始める</button></form></section>
+<section id="intro" hidden><h2 id="introTitle"></h2><p>問1〜6は再生が途中で止まります。問4・5は停止したときに描画が隠れます。問7〜10はコードだけを見て答えます。</p>
+<div id="samples" hidden><p>ポン：新しい行の内側のループ開始。トッ：四角形を1個描く。カッ：内側のループを抜けて改行。</p>
+<div class="row"><button data-cue="start">ポンを試聴</button><button data-cue="again">トッを試聴</button><button data-cue="exit">カッを試聴</button></div><p id="preview" role="status"></p></div>
+<button id="beginBlock" class="primary">この条件の問題へ</button></section>
+<section id="task" hidden><h2 id="progress"></h2>
+<p id="status" role="status"></p><button id="play" class="primary">再生する</button>
+<div class="grid"><div><h2>コード</h2><pre id="code"></pre></div>
+<div id="drawing"><h2>描画</h2><svg id="plot" viewBox="0 0 180 184" role="img" aria-label="処理に合わせて四角形を並べる"><g id="ink"></g></svg></div></div>
+<form id="question" hidden><p id="prompt"></p><div id="options" class="row"></div></form>
+</section>
+<section id="rating" hidden><h2>この条件の負担</h2><p>コードの流れを追うのはどれくらい大変でしたか？（1＝とても楽、7＝とても大変）</p><div id="scales" class="row"></div></section>
+<section id="finish" hidden><h2>20問終了しました</h2>
+<p><strong>問4・5「今の行にあと何個？」を答えるとき、主に何を手がかりにしましたか？</strong></p>
+<div class="row">
+<label>音あり（必須） <select id="strategyOn" required></select></label>
+<label>音なし（必須） <select id="strategyOff" required></select></label>
+</div>
+<label for="comment">実験の感想（任意）</label>
+<p id="commentHint">音あり・音なしで追いやすかった点や難しかった点、選択肢にない手がかりがあれば書いてください。名前は書かないでください。</p>
+<textarea id="comment" rows="5" maxlength="2000" aria-describedby="commentHint" style="display:block;width:100%;font:inherit;padding:8px;margin:8px 0"></textarea>
+<p>下の「結果をCSVで保存」を押すと、記入した感想も一緒に保存されます。</p>
+</section>
+<section id="exportPanel" hidden><button id="download">結果をCSVで保存</button><p>途中でも保存できます。ページを閉じる前に保存してください。</p></section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const rowCount=2;
+const widths={two:2,three:3,four:4};
+const rowsFor=p=>p.rows??rowCount;
+const task=(pattern,row,col,kind,rows)=>({pattern,row,col,kind,rows});
+const sets={
+ A:[task('two',0,0,'next'),task('three',0,2,'next'),task('four',1,3,'next',3),
+    task('four',1,1,'left',3),task('four',1,0,'left',3),task('three',1,1,'remaining',4),
+    task('three',null,null,'total'),task('two',1,null,'row'),
+    task('two',null,null,'newline'),task('three',null,null,'inside')],
+ B:[task('three',0,2,'next'),task('two',0,0,'next'),task('four',1,1,'next',3),
+    task('four',0,0,'left',3),task('three',1,0,'left',4),task('four',1,2,'remaining',3),
+    task('two',null,null,'total'),task('three',1,null,'row'),
+    task('three',null,null,'newline'),task('two',null,null,'inside')]
+};
+function* trace(problem){
+ const width=widths[problem.pattern];
+ for(var row=0;row<rowsFor(problem);row++){
+  yield {line:0};
+  yield {line:1,cue:'start'};
+  for(var col=0;col<width;col++){
+   if(col>0)yield {line:1};
+   const stop=row===problem.row&&col===problem.col;
+   yield {line:2,cue:'again',row,col,stop};
+   if(stop)return;
+  }
+  yield {line:4,cue:'exit'};
+ }
+}
+function item(problem){
+ const width=widths[problem.pattern];
+ switch(problem.kind){
+ case 'next':return ['停止直前に四角形を1個描きました。次の描画に関わる命令はどちらですか？',['同じ行にもう1個描く draw(4)','次の行へ移る newLine()'],problem.col+1<width?0:1];
+ case 'left':return ['停止した今の行に、このあと何個の四角形を描きますか？',['0','1','2','3'],width-problem.col-1];
+ case 'remaining':{
+  const done=problem.row*width+problem.col+1;
+  const remaining=rowsFor(problem)*width-done;
+  const options=[width-problem.col-1,remaining-1,remaining,remaining+1].sort((a,b)=>a-b);
+  return ['今の行と残りの行を合わせて、最後までにあと何個の四角形を描きますか？',options.map(String),options.indexOf(remaining)];
+ }
+ case 'total':return ['すべて実行すると、四角形を合計何個描きますか？',['3','4','5','6'],rowCount*width-3];
+ case 'row':return ['2行目に四角形を何個描きますか？',['1','2','3','4'],width-1];
+ case 'newline':return ['このコード全体で、newLine() は何回実行されますか？',['1','2','3','4'],rowCount-1];
+ case 'inside':return ['このコードで、newLine() が実行されるのはいつですか？',['1行分の四角形を描き終えるたび','四角形を1個描くたび','全部の行を描き終えた後だけ'],0];
+ }
+}
+const assignments=[
+ [{set:'A',sound:true},{set:'B',sound:false}],
+ [{set:'A',sound:false},{set:'B',sound:true}],
+ [{set:'B',sound:true},{set:'A',sound:false}],
+ [{set:'B',sound:false},{set:'A',sound:true}]
+];
+let ctx,timer,runId=0,phase='setup',participant,block=0,index=0,plan,askedAt,lines=[];
+const log=[];
+const voices=new Set();
+async function enableAudio(){
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ if(!Audio)throw Error('audio');
+ ctx??=new Audio();
+ if(ctx.state!=='running'){
+  let deadline;
+  try{await Promise.race([ctx.resume(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('timeout')),2000)})]);}
+  finally{clearTimeout(deadline)}
+ }
+ if(ctx.state!=='running')throw Error('audio');
+}
+function cue(type){
+ const now=ctx.currentTime,g=ctx.createGain();
+ let src,d;
+ if(type==='start'){
+  src=ctx.createOscillator();src.type='sine';d=.18;
+  src.frequency.setValueAtTime(740,now);
+  src.frequency.exponentialRampToValueAtTime(620,now+d);
+  g.gain.setValueAtTime(.015,now);
+  g.gain.linearRampToValueAtTime(.27,now+.015);
+ }else if(type==='again'){
+  src=ctx.createOscillator();src.type='sine';
+  src.frequency.setValueAtTime(350,now);src.frequency.exponentialRampToValueAtTime(200,now+.07);
+  d=.10;g.gain.setValueAtTime(.32,now);
+ }else{
+  src=ctx.createBufferSource();d=.065;
+  const b=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*d),ctx.sampleRate),samples=b.getChannelData(0);
+  for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+  src.buffer=b;g.gain.setValueAtTime(.22,now);
+ }
+ g.gain.exponentialRampToValueAtTime(.001,now+d);src.connect(g);g.connect(ctx.destination);
+ voices.add(src);src.onended=()=>{voices.delete(src);src.disconnect();g.disconnect()};
+ src.start(now);src.stop(now+d);
+}
+const panels=['setup','intro','task','rating','finish'];
+function show(panel){phase=panel;for(const p of panels)$(p).hidden=p!==panel;}
+function blockInfo(){return plan[block];}
+function intro(){
+ show('intro');index=0;
+ $('introTitle').textContent='条件 '+(block+1)+'／2：'+(blockInfo().sound?'合図音あり':'音なし');
+ $('samples').hidden=!blockInfo().sound;$('preview').textContent='';
+}
+function button(label,fn){
+ const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b;
+}
+$('startForm').onsubmit=e=>{
+ e.preventDefault();if(phase!=='setup')return;
+ participant=Number($('pid').value);
+ if(!Number.isInteger(participant)||participant<1||participant>99999)return;
+ plan=assignments[(participant-1)%4];intro();
+};
+$('beginBlock').onclick=()=>{if(phase==='intro'){for(const src of voices){try{src.stop()}catch{}}prepare();}};
+function prepare(){
+ runId++;clearTimeout(timer);show('task');
+ const {set,sound}=blockInfo(), problem=sets[set][index], isLive=index<6;
+ lines=['for (var tate = 0; tate < '+rowsFor(problem)+'; tate++) {',
+ '  for (var yoko = 0; yoko < '+widths[problem.pattern]+'; yoko++) {','    draw(4);','  }','  newLine();','}'].map(str=>{
+  const span=document.createElement('span');span.textContent=str;return span;});
+ $('code').replaceChildren(...lines);$('ink').replaceChildren();
+ $('progress').textContent='条件 '+(block+1)+'／2 · '+(sound?'合図音あり':'音なし')+' · 問 '+(index+1)+'／10';
+ $('drawing').hidden=!isLive;$('plot').style.visibility='visible';$('play').hidden=!isLive;$('play').disabled=false;
+ $('question').hidden=true;
+ $('status').textContent=isLive?'再生すると、描画の途中で自動停止します。':'コードだけを読んで答えてください。';
+ if(!isLive)ask(problem);
+}
+function render(e){
+ lines.forEach((span,i)=>span.classList.toggle('active',i===e.line));
+ if(e.row!==undefined){
+  const shape=document.createElementNS('http://www.w3.org/2000/svg','rect');
+  for(const [k,v] of Object.entries({x:12+e.col*41,y:14+e.row*45,width:25,height:25,fill:'none',stroke:'#245093','stroke-width':2.5}))shape.setAttribute(k,v);
+  $('ink').append(shape);
+ }
+}
+$('play').onclick=async()=>{
+ if(phase!=='task'||index>=6||$('play').disabled)return;
+ const {set,sound}=blockInfo(),problem=sets[set][index],id=++runId,events=trace(problem);
+ $('play').disabled=true;
+ try{if(sound)await enableAudio();}catch{
+  if(id===runId){$('status').textContent='音を再生できませんでした。端末の音量とブラウザを確認して、再生を押し直してください。';$('play').disabled=false;}
+  return;
+ }
+ if(id!==runId)return;
+ $('status').textContent='実行中…';
+ function tick(){
+  if(id!==runId)return;
+  const e=events.next().value;
+  if(!e)return;
+  render(e);if(sound&&e.cue)cue(e.cue);
+  timer=setTimeout(()=>{
+   if(id!==runId)return;
+   if(e.stop){
+    const hide=problem.kind==='left';
+    if(hide)$('plot').style.visibility='hidden';
+    $('status').textContent=hide?'停止しました。描画を隠しました。':'停止しました。';
+    ask(problem);
+   }else tick();
+  },500);
+ }
+ tick();
+};
+function ask(problem){
+ const [prompt,choices,correct]=item(problem);
+ $('play').hidden=true;$('prompt').textContent=prompt;
+ $('options').replaceChildren(...choices.map((label,i)=>button(label,()=>{
+  if(phase!=='answer')return;
+  phase='recorded';
+  const {set,sound}=blockInfo();
+  log.push(['回答',participant,block+1,set,sound?'合図音あり':'音なし',index+1,index<6?'途中停止':'コードのみ',problem.pattern,problem.kind,label,choices[correct],i===correct?1:0,Math.round(performance.now()-askedAt),'']);
+  $('exportPanel').hidden=false;
+  index++;
+  if(index===10)rate();else prepare();
+ })));
+ $('question').hidden=false;phase='answer';askedAt=performance.now();
+}
+function rate(){
+ show('rating');
+ $('scales').replaceChildren(...Array.from({length:7},(_,i)=>button(String(i+1),()=>{
+  if(phase!=='rating')return;
+  const {set,sound}=blockInfo();
+  log.push(['主観的負担',participant,block+1,set,sound?'合図音あり':'音なし','','','','','','','','',i+1]);
+  block++;if(block<plan.length)intro();else show('finish');
+ })));
+}
+for(const b of document.querySelectorAll('[data-cue]'))b.onclick=async()=>{
+ if(phase!=='intro'||!blockInfo().sound)return;
+ try{await enableAudio();if(phase==='intro'&&blockInfo().sound){cue(b.dataset.cue);$('preview').textContent='';}}
+ catch{$('preview').textContent='試聴できませんでした。端末の音量とブラウザを確認してください。';}
+};
+const strategies=['実行中の描画を見て図形の数を数えた','コードと実行中の行の枠を見て考えた','特に手がかりはなかった・推測した','その他','覚えていない・答えたくない'];
+for(const [id,sound] of [['strategyOn',true],['strategyOff',false]]){
+ const labels=sound?[...strategies.slice(0,2),'合図音を聞いて回数を数えた',...strategies.slice(2)]:strategies;
+ for(const label of ['',...labels]){
+  const option=document.createElement('option');option.value=label;option.textContent=label||'選択してください';$(id).append(option);
+ }
+}
+function makeCsv(records,participantId,comment,feedback=[]){
+
+ const header=['記録種別','参加者番号','条件順','問題セット','音条件','問番号','問題形式','コード','質問種別','回答','正答','正誤_1正解','回答時間_ms','主観的負担_1から7','感想','主に使った手がかり'];
+ const cell=v=>'"'+String(v).replaceAll('"','""')+'"';
+ const rows=records.map(row=>[...row,'','']);
+ for(const [index,{set,sound,strategy}] of feedback.entries()){
+  rows.push(['手がかり',participantId,index+1,set,sound?'合図音あり':'音なし','4・5',...Array(9).fill(''),strategy]);
+ }
+ let note=comment.trim();
+ if(note){
+  if(/^[=+@-]/.test(note))note="'"+note;
+  rows.push(['感想',participantId,...Array(header.length-4).fill(''),note,'']);
+ }
+ return '\uFEFF'+[header,...rows].map(row=>row.map(cell).join(',')).join('\r\n');
+}
+$('download').onclick=()=>{
+ const complete=phase==='finish';
+ let feedback=[];
+ if(complete){
+  if(!$('strategyOn').reportValidity()||!$('strategyOff').reportValidity())return;
+  feedback=plan.map(p=>({...p,strategy:$(p.sound?'strategyOn':'strategyOff').value}));
+ }
+ const csv=makeCsv(log,participant,complete?$('comment').value:'',feedback);
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
+ a.href=url;a.download='for_pause_predict_P'+participant+'.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+};
+</script></html>
