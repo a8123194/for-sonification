@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>はじめての for 文：実験前の練習</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5fa;color:#172942;font:16px/1.6 system-ui,sans-serif}
+main{max-width:880px;margin:auto;padding:16px}
+h1{font-size:clamp(23px,5vw,34px);margin:0 0 8px}h2{font-size:19px;margin:0 0 6px}
+p{margin:6px 0 12px}
+.card{background:white;border:1px solid #ccd7e8;border-radius:13px;padding:14px;margin:12px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;padding:8px 14px;min-height:44px;border-radius:9px;border:1px solid #8ca3c0;color:inherit;background:white;cursor:pointer}
+button.primary,button[aria-pressed="true"]{background:#244c8e;color:white;border-color:#244c8e}
+button:disabled{opacity:.54;cursor:default}
+button:focus-visible{outline:3px solid #995f00;outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid>*{min-width:0;margin:0}
+pre{margin:0;overflow:auto;padding:8px 5px;background:#f4f7fc;border-radius:8px;font-size:clamp(12px,3.6vw,16px)}
+.line{display:block;padding:0 5px}.active{outline:2px solid #315da2;outline-offset:-2px}
+svg{display:block;width:100%;max-height:240px;background:#f4f7fc;border-radius:8px}
+#message{min-height:3.2em;margin-top:12px}.small{font-size:.9em;color:#3b516b}
+[hidden]{display:none!important}
+@media(max-width:620px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<h1>はじめての for 文</h1>
+<p>実験前の練習です。コードを書いたことがなくても大丈夫。「次の動きを見る」を押すと、コードの青い枠と四角形の動きを一つずつ確認できます。</p>
+<noscript>この練習を動かすには、ブラウザでJavaScriptを有効にしてください。</noscript>
+<section class="card">
+<h2>1から順に試しましょう</h2>
+<div class="row" id="lessons">
+<button type="button" data-lesson="0" aria-pressed="true">1. 四角形を1個</button>
+<button type="button" data-lesson="1" aria-pressed="false">2. 横に並べる</button>
+<button type="button" data-lesson="2" aria-pressed="false">3. 縦にも並べる</button>
+</div>
+</section>
+<section class="card" aria-labelledby="lessonTitle">
+<h2 id="lessonTitle"></h2>
+<p id="explain"></p>
+<div class="row">
+<button type="button" class="primary" id="step">次の動きを見る</button>
+<button type="button" id="reset">最初に戻す</button>
+</div>
+<p id="message" role="status"></p>
+<div class="grid">
+<section class="card"><h2>コード</h2><pre id="code"></pre></section>
+<section class="card"><h2>描画</h2>
+<svg viewBox="0 0 240 165" role="img" aria-label="四角形を描く場所"><g id="ink"></g><g id="cursor" aria-hidden="true"><title>次に描く位置</title><circle cx="0" cy="11" r="4" fill="#245093"/></g></svg>
+<p class="small">青い丸は次に描く位置です。</p></section>
+</div>
+</section>
+<section class="card" id="review" hidden aria-labelledby="reviewTitle">
+<h2 id="reviewTitle">かんたんな確認</h2>
+<p id="question"></p><div class="row" id="choices"></div>
+<p id="feedback" role="status"></p>
+<button type="button" id="nextLesson" hidden>次の練習へ</button>
+<p id="ready" hidden>導入練習はここまでです。実験担当者の案内に従って本番へ進んでください。</p>
+</section>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const lessons=[
+ {title:'1. 命令を1回実行する',
+  explain:'draw(4); は「四角形を1個描いて、次に描く位置を右にずらす」という命令です。',
+  code:['draw(4);'],
+  *steps(){yield {line:0,draw:[0,0],next:[0,1],text:'四角形を1個描いて、次の位置に移りました。'};},
+  question:'draw(4); を1回実行すると、四角形は何個描かれますか？',choices:['1個','4個'],correct:0,
+  answer:'1個です。draw(4) の「4」は辺の数です。'},
+ {title:'2. for 文で横に並べる',
+  explain:'for は同じ命令を繰り返すための書き方です。yoko は0から始まり、1回描くごとに1ずつ増えます。',
+  code:['for (var yoko = 0; yoko < 3; yoko++) {','  draw(4);','}'],
+  *steps(){
+   for(var yoko=0;yoko<3;yoko++){
+    yield {line:0,text:'yoko は '+yoko+'。3 より小さいので、中の命令を実行します。'};
+    yield {line:1,draw:[0,yoko],next:[0,yoko+1],text:'横の '+(yoko+1)+' 個目を描きました。'};
+   }
+   yield {line:0,text:'yoko は 3。3 より小さくないので、繰り返しは終わりです。'};
+  },
+  question:'四角形を描くときの yoko の値はどれですか？',choices:['1、2、3','0、1、2'],correct:1,
+  answer:'0、1、2です。yoko は0から始まり、3になったら描きません。'},
+ {title:'3. for 文を2つ使って縦にも並べる',
+  explain:'外側の tate は行、内側の yoko は横の位置です。内側で四角形を横に並べ、newLine() で次の行の先頭に移ります。',
+  code:['for (var tate = 0; tate < 3; tate++) {','  for (var yoko = 0; yoko < 2; yoko++) {','    draw(4);','  }','  newLine();','}'],
+  *steps(){
+   for(var tate=0;tate<3;tate++){
+    yield {line:0,text:'tate は '+tate+'。上から '+(tate+1)+' 行目を始めます。'};
+    for(var yoko=0;yoko<2;yoko++){
+     yield {line:1,text:'yoko は '+yoko+'。2 より小さいので、四角形を描きます。'};
+     yield {line:2,draw:[tate,yoko],next:[tate,yoko+1],text:'この行の '+(yoko+1)+' 個目を描きました。'};
+    }
+    yield {line:1,text:'yoko は 2。内側の繰り返しは終わりです。'};
+    yield {line:4,next:[tate+1,0],text:'newLine() で次の行の先頭に移りました。'};
+   }
+   yield {line:0,text:'tate は 3。外側の繰り返しも終わりです。'};
+  },
+  question:'newLine() を実行するのはいつですか？',choices:['四角形を1個描くたび','1行分の四角形を描き終えるたび'],correct:1,
+  answer:'1行分を描き終えるたびです。newLine() は内側の for の閉じカッコ } の後にあります。'}
+];
+let current=0,events,cursor=0,lines=[];
+function position(row,col){return [24+col*48,23+row*37];}
+function move(row,col){
+ const [x,y]=position(row,col);
+ $('cursor').setAttribute('transform','translate('+x+' '+y+')');
+}
+function draw(row,col){
+ const [x,y]=position(row,col);
+ const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');
+ for(const [k,v] of Object.entries({x:x-12,y:y-12,width:24,height:24,fill:'none',stroke:'#245093','stroke-width':2.5}))rect.setAttribute(k,v);
+ $('ink').append(rect);
+}
+function setup(index){
+ current=index;
+ const lesson=lessons[current];
+ events=[...lesson.steps()];cursor=0;
+ $('lessonTitle').textContent=lesson.title;$('explain').textContent=lesson.explain;
+ lines=lesson.code.map(str=>{const el=document.createElement('span');el.className='line';el.textContent=str;return el;});
+ $('code').replaceChildren(...lines);$('ink').replaceChildren();move(0,0);
+ $('message').textContent='「次の動きを見る」を押してください。';
+ $('step').disabled=false;$('review').hidden=true;$('nextLesson').hidden=true;$('ready').hidden=true;
+ for(const b of document.querySelectorAll('[data-lesson]'))b.setAttribute('aria-pressed',String(Number(b.dataset.lesson)===current));
+}
+function review(){
+ const lesson=lessons[current];
+ $('step').disabled=true;
+ $('question').textContent=lesson.question;$('feedback').textContent='';
+ $('choices').replaceChildren(...lesson.choices.map((label,i)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=label;
+  b.onclick=()=>{
+   const ok=i===lesson.correct;
+   $('feedback').textContent=ok?'正解。'+lesson.answer:'もう一度考えてみましょう。上のコードと描画を見返せます。';
+   if(ok){
+    for(const choice of $('choices').children)choice.disabled=true;
+    if(current<lessons.length-1)$('nextLesson').hidden=false;else $('ready').hidden=false;
+   }
+  };
+  return b;
+ }));
+ $('review').hidden=false;
+}
+$('step').onclick=()=>{
+ const event=events[cursor++];
+ if(!event)return;
+ lines.forEach((el,i)=>el.classList.toggle('active',i===event.line));
+ if(event.draw)draw(...event.draw);
+ if(event.next)move(...event.next);
+ $('message').textContent=event.text;
+ if(cursor===events.length)review();
+};
+$('reset').onclick=()=>setup(current);
+$('nextLesson').onclick=()=>{
+ setup(current+1);
+ $('lessonTitle').scrollIntoView({block:'start'});$('step').focus({preventScroll:true});
+};
+for(const b of document.querySelectorAll('[data-lesson]'))b.onclick=()=>setup(Number(b.dataset.lesson));
+setup(0);
+</script>
+</body></html>
