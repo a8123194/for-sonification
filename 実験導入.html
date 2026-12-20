@@ -12,7 +12,7 @@ h1{font-size:clamp(23px,5vw,34px);margin:0 0 8px}h2{font-size:19px;margin:0 0 6p
 p{margin:6px 0 12px}
 .card{background:white;border:1px solid #ccd7e8;border-radius:13px;padding:14px;margin:12px 0}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button{font:inherit;padding:8px 14px;min-height:44px;border-radius:9px;border:1px solid #8ca3c0;color:inherit;background:white;cursor:pointer}
+button,select{font:inherit;padding:8px 14px;min-height:44px;border-radius:9px;border:1px solid #8ca3c0;color:inherit;background:white;cursor:pointer}
 button.primary,button[aria-pressed="true"]{background:#244c8e;color:white;border-color:#244c8e}
 button:disabled{opacity:.54;cursor:default}
 button:focus-visible{outline:3px solid #995f00;outline-offset:2px}
@@ -36,6 +36,18 @@ svg{display:block;width:100%;max-height:240px;background:#f4f7fc;border-radius:8
 <button type="button" data-lesson="1" aria-pressed="false">2. 横に並べる</button>
 <button type="button" data-lesson="2" aria-pressed="false">3. 縦にも並べる</button>
 </div>
+</section>
+<section class="card" aria-labelledby="audioTitle">
+<h2 id="audioTitle">音の設定</h2>
+<label>練習中の音 <select id="soundMode"><option value="off">音なし</option><option value="on">音あり</option></select></label>
+<div id="samples" hidden>
+<p>ポンは繰り返しの始まり、トッは四角形を1個描くとき、カッは繰り返しを抜けたときの合図です。</p>
+<div class="row">
+<button type="button" data-cue="start">ポンを聞く</button>
+<button type="button" data-cue="again">トッを聞く</button>
+<button type="button" data-cue="exit">カッを聞く</button>
+</div></div>
+<p id="audioMessage" role="status" hidden></p>
 </section>
 <section class="card" aria-labelledby="lessonTitle">
 <h2 id="lessonTitle"></h2>
@@ -67,7 +79,7 @@ const lessons=[
  {title:'1. 命令を1回実行する',
   explain:'draw(4); は「四角形を1個描いて、次に描く位置を右にずらす」という命令です。',
   code:['draw(4);'],
-  *steps(){yield {line:0,draw:[0,0],next:[0,1],text:'四角形を1個描いて、次の位置に移りました。'};},
+  *steps(){yield {line:0,cue:'again',draw:[0,0],next:[0,1],text:'四角形を1個描いて、次の位置に移りました。'};},
   question:'draw(4); を1回実行すると、四角形は何個描かれますか？',choices:['1個','4個'],correct:0,
   answer:'1個です。draw(4) の「4」は辺の数です。'},
  {title:'2. for 文で横に並べる',
@@ -75,10 +87,10 @@ const lessons=[
   code:['for (var yoko = 0; yoko < 3; yoko++) {','  draw(4);','}'],
   *steps(){
    for(var yoko=0;yoko<3;yoko++){
-    yield {line:0,text:'yoko は '+yoko+'。3 より小さいので、中の命令を実行します。'};
-    yield {line:1,draw:[0,yoko],next:[0,yoko+1],text:'横の '+(yoko+1)+' 個目を描きました。'};
+    yield {line:0,cue:yoko===0?'start':null,text:'yoko は '+yoko+'。3 より小さいので、中の命令を実行します。'};
+    yield {line:1,cue:'again',draw:[0,yoko],next:[0,yoko+1],text:'横の '+(yoko+1)+' 個目を描きました。'};
    }
-   yield {line:0,text:'yoko は 3。3 より小さくないので、繰り返しは終わりです。'};
+   yield {line:0,cue:'exit',text:'yoko は 3。3 より小さくないので、繰り返しは終わりです。'};
   },
   question:'四角形を描くときの yoko の値はどれですか？',choices:['1、2、3','0、1、2'],correct:1,
   answer:'0、1、2です。yoko は0から始まり、3になったら描きません。'},
@@ -89,18 +101,73 @@ const lessons=[
    for(var tate=0;tate<3;tate++){
     yield {line:0,text:'tate は '+tate+'。上から '+(tate+1)+' 行目を始めます。'};
     for(var yoko=0;yoko<2;yoko++){
-     yield {line:1,text:'yoko は '+yoko+'。2 より小さいので、四角形を描きます。'};
-     yield {line:2,draw:[tate,yoko],next:[tate,yoko+1],text:'この行の '+(yoko+1)+' 個目を描きました。'};
+     yield {line:1,cue:yoko===0?'start':null,text:'yoko は '+yoko+'。2 より小さいので、四角形を描きます。'};
+     yield {line:2,cue:'again',draw:[tate,yoko],next:[tate,yoko+1],text:'この行の '+(yoko+1)+' 個目を描きました。'};
     }
     yield {line:1,text:'yoko は 2。内側の繰り返しは終わりです。'};
-    yield {line:4,next:[tate+1,0],text:'newLine() で次の行の先頭に移りました。'};
+    yield {line:4,cue:'exit',next:[tate+1,0],text:'newLine() で次の行の先頭に移りました。'};
    }
    yield {line:0,text:'tate は 3。外側の繰り返しも終わりです。'};
   },
   question:'newLine() を実行するのはいつですか？',choices:['四角形を1個描くたび','1行分の四角形を描き終えるたび'],correct:1,
   answer:'1行分を描き終えるたびです。newLine() は内側の for の閉じカッコ } の後にあります。'}
 ];
-let current=0,events,cursor=0,lines=[];
+let current=0,events,cursor=0,lines=[],ctx,revision=0;
+const voices=new Set();
+async function enableAudio(){
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ if(!Audio)throw Error('audio');
+ ctx??=new Audio();
+ if(ctx.state!=='running'){
+  let deadline;
+  try{await Promise.race([ctx.resume(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('timeout')),2000)})]);}
+  finally{clearTimeout(deadline)}
+ }
+ if(ctx.state!=='running')throw Error('audio');
+}
+function cue(type){
+ const now=ctx.currentTime,g=ctx.createGain();
+ let src,d;
+ if(type==='start'){
+  src=ctx.createOscillator();src.type='sine';d=.18;
+  src.frequency.setValueAtTime(740,now);
+  src.frequency.exponentialRampToValueAtTime(620,now+d);
+  g.gain.setValueAtTime(.015,now);
+  g.gain.linearRampToValueAtTime(.27,now+.015);
+ }else if(type==='again'){
+  src=ctx.createOscillator();src.type='sine';
+  src.frequency.setValueAtTime(350,now);src.frequency.exponentialRampToValueAtTime(200,now+.07);
+  d=.10;g.gain.setValueAtTime(.32,now);
+ }else{
+  src=ctx.createBufferSource();d=.065;
+  const b=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*d),ctx.sampleRate),samples=b.getChannelData(0);
+  for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+  src.buffer=b;g.gain.setValueAtTime(.22,now);
+ }
+ g.gain.exponentialRampToValueAtTime(.001,now+d);src.connect(g);g.connect(ctx.destination);
+ voices.add(src);src.onended=()=>{voices.delete(src);src.disconnect();g.disconnect()};
+ src.start(now);src.stop(now+d);
+}
+function stopAudio(){
+ for(const src of voices){try{src.stop()}catch{}}
+ voices.clear();
+}
+function setAudioMessage(msg){
+ $('audioMessage').textContent=msg;
+ $('audioMessage').hidden=!msg;
+}
+$('soundMode').onchange=()=>{
+ revision++;stopAudio();setAudioMessage('');
+ $('samples').hidden=$('soundMode').value!=='on';
+ $('step').disabled=cursor>=events.length;
+};
+for(const btn of document.querySelectorAll('[data-cue]'))btn.onclick=async()=>{
+ if($('soundMode').value!=='on')return;
+ const id=revision;
+ try{await enableAudio();if(id===revision){stopAudio();cue(btn.dataset.cue);setAudioMessage('');}}
+ catch{if(id===revision)setAudioMessage('音を再生できませんでした。再試行するか、音なしで練習を続けられます。');}
+};
+
 function position(row,col){return [24+col*48,23+row*37];}
 function move(row,col){
  const [x,y]=position(row,col);
@@ -113,6 +180,7 @@ function draw(row,col){
  $('ink').append(rect);
 }
 function setup(index){
+ revision++;stopAudio();setAudioMessage('');
  current=index;
  const lesson=lessons[current];
  events=[...lesson.steps()];cursor=0;
@@ -141,9 +209,22 @@ function review(){
  }));
  $('review').hidden=false;
 }
-$('step').onclick=()=>{
- const event=events[cursor++];
+$('step').onclick=async()=>{
+ if($('step').disabled)return;
+ const event=events[cursor];
  if(!event)return;
+ const id=revision;
+ if(event.cue&&$('soundMode').value==='on'&&ctx?.state!=='running'){
+  $('step').disabled=true;
+  try{await enableAudio();}catch{
+   if(id===revision){$('step').disabled=false;setAudioMessage('音を再生できませんでした。再試行するか、音なしで練習を続けられます。');}
+   return;
+  }
+  if(id!==revision)return;
+  $('step').disabled=false;
+ }
+ cursor++;
+ if(event.cue&&$('soundMode').value==='on'){stopAudio();cue(event.cue);setAudioMessage('');}
  lines.forEach((el,i)=>el.classList.toggle('active',i===event.line));
  if(event.draw)draw(...event.draw);
  if(event.next)move(...event.next);
